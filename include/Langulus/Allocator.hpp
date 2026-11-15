@@ -83,12 +83,18 @@ namespace Langulus
 namespace Langulus::RTTI
 {
    /// A rudimentary non-owning data block                                    
+   ///   @attention profoundly unsafe, intended for internal use only         
    struct Block {
       void*  data = nullptr;
       DMeta  type;
       size_t count = 0;
 
       explicit operator bool () const noexcept { return count != 0; }
+
+      template<class T>
+      T* As() const noexcept {
+         return static_cast<T*>(data);
+      }
 
       /// Dereference a pointer a number of times                             
       Block GetDense(size_t count = -1) const assumptious {

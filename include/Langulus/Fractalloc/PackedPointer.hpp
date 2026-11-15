@@ -7,6 +7,7 @@
 ///                                                                           
 #pragma once
 #include <Langulus/Core.hpp>
+#include <Langulus/MetaOf.hpp>
 #include "Allocation.hpp"
 
 #if not LANGULUS_FEATURE(MANAGED_MEMORY) or not LANGULUS_FEATURE(MANAGED_REFLECTION)
@@ -19,16 +20,16 @@ namespace Langulus::Fractalloc
    ///                                                                        
    ///   A flexible packed pointer                                            
    ///                                                                        
-   /// You can tune the bits used to represent pool ID, entry ID and element  
+   ///   You can tune the bits used to represent pool ID, entry ID and element
    /// offset. The IDs corresponding to these values are unique for each T,   
    /// so there's no way one type of packed pointer steal budget from the     
    /// others. The allocator will attempt to satisfy your constraints at all  
    /// cost, until unable to do so.                                           
-   /// Packing pointers is most useful on 64bit builds, and is by default     
+   ///   Packing pointers is most useful on 64bit builds, and is by default   
    /// reduced to 32bits, however it can also be used as a security measure   
    /// to obfuscate pointers. You can create custom pointers that are even    
    /// smaller.                                                               
-   ///   @tparam T the type behind the pointer                                
+   ///   @tparam T the type behind the pointer (for int** that would be int*) 
    ///   @tparam POOL_BITS if you have 8bit pool id, this means that you      
    ///      can access at most 255 pools. If the first 255 pools have already 
    ///      been filled, the allocator will simply deny your request. If not, 
@@ -59,6 +60,9 @@ namespace Langulus::Fractalloc
       using Inner = ::std::conditional_t<TotalBits == 8,  uint8_t,
                     ::std::conditional_t<TotalBits == 16, uint16_t, uint32_t>>; 
 
+      template<class ALT>
+      using Retype = PackedPointer<ALT, POOL_BITS, ENTRY_BITS, OFFSET_BITS>; 
+
    protected:
       friend struct Allocator;
       friend struct Allocation;
@@ -74,6 +78,7 @@ namespace Langulus::Fractalloc
             "Entry ID beyond limits");
          LglsAssumeDevAndOptimize(elementId < (1u << Specification.OffsetBits),
             "Element ID beyond limits");
+
          mAll  = static_cast<Inner>(poolId);
          mAll <<= Specification.EntryBits;
          mAll += static_cast<Inner>(entryId);
