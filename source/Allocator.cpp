@@ -300,7 +300,7 @@ namespace Langulus::Fractalloc
    
    /// Deallocates all unused pools                                           
    ///   @return true if there's at least one pool remaining allocated        
-   bool Allocator::CollectGarbage() {
+   bool Allocator::CollectGarbage(bool report_leaks) {
       const auto on_pool_deletion = [](Pool* pool) {
          IF_LANGULUS_MEMORY_STATISTICS(gStatistics.DelPool(pool));
          DeallocatePool(pool);
@@ -325,6 +325,29 @@ namespace Langulus::Fractalloc
             t = gTypePoolChain.erase(t);
          else
             ++t;
+      }
+
+      if (report_leaks and (result or not gTypePoolChain.empty())) {
+         auto _ = Logger::WarningScoped("Reporting leaks: ");
+         if (gMainPoolChain.unindexed and gMainPoolChain.unindexed->mValidEntries) {
+            Logger::Warning("There are still ", gMainPoolChain.unindexed->mValidEntries,
+               " allocations in the main pool");
+         }
+
+         for (size_t bucket = 0; bucket < SizeBuckets; ++bucket) {
+            auto& p = gSizePoolChain[bucket];
+            if (p.unindexed and p.unindexed->mValidEntries) {
+               Logger::Warning("There are still ", p.unindexed->mValidEntries,
+                  " allocations in size pool ", bucket);
+            }
+         }
+
+         for (auto& p : gTypePoolChain) {
+            if (p.second.unindexed and p.second.unindexed->mValidEntries) {
+               Logger::Warning("There are still ", p.second.unindexed->mValidEntries,
+                  " allocations in type pool for ", p.first.GetName());
+            }
+         }
       }
 
       return result or not gTypePoolChain.empty();

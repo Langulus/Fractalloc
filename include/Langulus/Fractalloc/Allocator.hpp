@@ -56,7 +56,7 @@ namespace Langulus::Fractalloc
       static void DeallocatePool(Pool*) assumptious;
 
       LANGULUS_API(FRACTALLOC)
-      static bool CollectGarbage();
+      static bool CollectGarbage(bool report_leaks = false);
 
       #if LANGULUS_FEATURE(MANAGED_REFLECTION)
          LANGULUS_API(FRACTALLOC)
