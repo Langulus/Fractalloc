@@ -96,6 +96,23 @@ namespace Langulus::RTTI
          return static_cast<T*>(data);
       }
 
+      /// Locate a real base subobject, applying each reflected upcast in order.
+      Block GetBase(DMeta baseType) const {
+         Block result;
+         for (const auto& base : type.GetBases()) {
+            if (not base.getBase)
+               continue;
+            Block candidate {data ? base.getBase(data) : nullptr, DMeta {base.type}, 1};
+            if (not candidate.type.Is(baseType))
+               candidate = candidate.GetBase(baseType);
+            if (candidate) {
+               LglsAssert(not result or result.data == candidate.data, "Ambiguous base subobject");
+               result = candidate;
+            }
+         }
+         return result;
+      }
+
       /// Dereference a pointer a number of times                             
       Block GetDense(size_t count = -1) const assumptious {
          if (not type.IsSparse() or not count)
