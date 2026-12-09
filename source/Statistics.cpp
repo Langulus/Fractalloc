@@ -5,6 +5,7 @@
 ///                                                                           
 /// SPDX-License-Identifier: MIT                                              
 ///                                                                           
+#include <Langulus/PORI/Registry.hpp>
 #include <Langulus/Fractalloc/Allocator.hpp>
 
 #define LglsVerboseEnabled 0

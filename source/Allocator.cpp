@@ -24,7 +24,7 @@ namespace
 
    using Langulus::Fractalloc::Pool;
    using Langulus::Fractalloc::PoolBank;
-   using Langulus::RTTI::DMeta;
+   using Langulus::DMeta;
 
    /// Default pool chain.                                                    
    /// Won't accept types that have size or alignment larger than Alignment.  
