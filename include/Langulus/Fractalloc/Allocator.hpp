@@ -7,7 +7,7 @@
 ///                                                                           
 #pragma once
 #include <Langulus/Core.hpp>
-#include <Langulus/RTTI/MetaData.hpp>
+#include <Langulus/MetaData.hpp>
 #include "Allocation.hpp"
 
 #if not LANGULUS_FEATURE(MANAGED_MEMORY)
@@ -22,7 +22,7 @@
 namespace Langulus::Fractalloc
 {
    using RTTI::DMeta;
-
+   
    #if not LANGULUS_FEATURE(MEMORY_STATISTICS)
       struct State {
          consteval bool Assert() const noexcept { return true; }
