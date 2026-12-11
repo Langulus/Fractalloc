@@ -178,7 +178,7 @@ namespace Langulus::Fractalloc
       }
 
       void DumpPools(DMeta type) const {
-         #if LANGULUS_FEATURE(MANAGED_REFLECTION)
+         /*#if LANGULUS_FEATURE(MANAGED_REFLECTION)
             if (type) {
                Logger::Append(" (boundaries: ");
                if (type.GetBoundaries().empty())
@@ -187,7 +187,7 @@ namespace Langulus::Fractalloc
                   Logger::Append(boundary, ' ');
                Logger::Append("): ");
             }
-         #endif
+         #endif*/
 
          for (auto& val : indexed | std::views::values)
             DumpPool(type, val->mID, val);
