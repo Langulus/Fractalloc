@@ -7,6 +7,7 @@
 ///                                                                           
 #pragma once
 #include <Langulus/Core.hpp>
+#include <Langulus/MetaOf.hpp>
 
 #if LANGULUS_FEATURE(MANAGED_MEMORY)
    #include "Fractalloc/Allocator.hpp"
@@ -91,9 +92,49 @@ namespace Langulus::RTTI
 
       explicit operator bool () const noexcept { return count != 0; }
 
+      /// Cast a dense class using reflected bases or its registered resolver.
+      /// Resolve sparse blocks first for class casts. Non-class and custom
+      /// pointer targets access raw storage.
       template<class T>
-      T* As() const noexcept {
-         return static_cast<T*>(data);
+      T* As() const noexcept(not ::std::is_class_v<T> or CT::CustomPointer<T>) {
+         if constexpr (not ::std::is_class_v<T> or CT::CustomPointer<T>) {
+            return static_cast<T*>(data);
+         }
+         else {
+            if (not data)
+               return nullptr;
+
+            LglsAssert(type and type.IsDense(), "Class cast requires a typed dense block");
+            LglsAssert(not type.IsConstant() or ::std::is_const_v<T>,
+               "Cannot cast a constant block to a mutable class");
+
+            const auto requested = [] {
+               if constexpr (CT::Complete<T>)
+                  return MetaDataOf<::std::remove_cv_t<T>>();
+               else return DMeta {};
+            }();
+            LglsAssert(requested and requested.IsDense(), "Class cast requires a reflected class target");
+
+            const auto getAddress = [requested](Block const& block) {
+               return block.type.Is(requested) ? block.data : block.GetBase(requested).data;
+            };
+            auto* address = getAddress(*this);
+            if (not address) {
+               if (const auto resolver = type.GetResolver()) {
+                  const auto resolved = resolver(data);
+                  if (resolved.data) {
+                     LglsAssert(resolved.type and resolved.type.IsDense(),
+                        "Resolver did not return a typed dense block");
+                     LglsAssert(not resolved.type.IsConstant() or ::std::is_const_v<T>,
+                        "Cannot cast a constant block to a mutable class");
+                     address = getAddress(resolved);
+                  }
+               }
+            }
+
+            LglsAssert(address, "Type mismatch: ", type, " cannot cast to ", requested);
+            return static_cast<T*>(address);
+         }
       }
 
       /// Locate a real base subobject, applying each reflected upcast in order.
