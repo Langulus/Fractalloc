@@ -34,7 +34,7 @@ namespace Langulus
       ///   @attention assumes ptrToPackedPtr is valid                        
       ///   @return the unpacked raw pointer, pointing to an instance of nextT
       LANGULUS(INLINED)
-      void const* UnpackPointer(RTTI::DMeta const& T, RTTI::DMeta const& nextT, void const* ptrToPackedPtr) assumptious {
+      void const* UnpackPointer(DMeta const& T, DMeta const& nextT, void const* ptrToPackedPtr) assumptious {
          LglsAssumeDev(T.IsSparse(), "T must be sparse");
          LglsAssumeDevAndOptimize(ptrToPackedPtr, "Invalid ptrToPackedPtr");
          const auto ptrSpec = T.GetPointerSpecification();
@@ -47,7 +47,7 @@ namespace Langulus
       }
 
       LANGULUS(INLINED)
-      void* UnpackPointer(RTTI::DMeta const& T, RTTI::DMeta const& nextT, void* ptrToPackedPtr) assumptious {
+      void* UnpackPointer(DMeta const& T, DMeta const& nextT, void* ptrToPackedPtr) assumptious {
          return const_cast<void*>(UnpackPointer(T, nextT, const_cast<void const*>(ptrToPackedPtr)));
       }
    #else
@@ -61,13 +61,13 @@ namespace Langulus
       /// Packed pointers are disabled when managed memory is disabled.       
       /// This just dereferences the heap pointer.                            
       LANGULUS(INLINED)
-      void const* UnpackPointer(RTTI::DMeta const&, RTTI::DMeta const&, void const* ptr) assumptious {
+      void const* UnpackPointer(DMeta const&, DMeta const&, void const* ptr) assumptious {
          LglsAssumeDevAndOptimize(ptr, "Invalid pointer");
          return *static_cast<void const* const*>(ptr);
       }
 
       LANGULUS(INLINED)
-      void* UnpackPointer(RTTI::DMeta const&, RTTI::DMeta const&, void* ptr) assumptious {
+      void* UnpackPointer(DMeta const&, DMeta const&, void* ptr) assumptious {
          LglsAssumeDevAndOptimize(ptr, "Invalid pointer");
          return *static_cast<void**>(ptr);
       }
@@ -153,13 +153,13 @@ namespace Langulus::RTTI
       }
 
       /// Get a subblock representing a member inside the first element       
-      Block GetMember(RTTI::TMeta tag, RTTI::DMeta type, size_t &offset) assumptious {
+      Block GetMember(TMeta tag, DMeta type, size_t &offset) assumptious {
          auto dense = GetDense();
          auto member = dense.type.GetMember(tag, type, offset);
          return {member->member(dense.data), DMeta(member->type()), member->extent};
       }
 
-      Block GetMember(RTTI::TMeta tag, RTTI::DMeta type, size_t &offset) const assumptious {
+      Block GetMember(TMeta tag, DMeta type, size_t &offset) const assumptious {
          auto dense = GetDense();
          auto member = dense.type.GetMember(tag, type, offset);
          return {member->member(dense.data), DMeta(member->type()).AddConst(), member->extent};

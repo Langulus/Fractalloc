@@ -198,14 +198,14 @@ namespace Langulus::Fractalloc
             if (val->mStep <= with.mStep)
                continue;
 
-         #if LANGULUS_FEATURE(MANAGED_REFLECTION)
+         /*#if LANGULUS_FEATURE(MANAGED_REFLECTION)
             Logger::Append(" (boundaries: ");
             if (type.GetBoundaries().empty())
                Logger::Append("MAIN");
             else for (auto& boundary : type.GetBoundaries())
                Logger::Append(boundary, ' ');
             Logger::Append(')');
-         #endif
+         #endif*/
             
             DumpPool(type, val->mID, val);
          }
