@@ -14,23 +14,12 @@ if (PROJECT_IS_TOP_LEVEL OR NOT LANGULUS)
    fetch_langulus_module(RTTI GIT_TAG wip)
 endif()
 
-add_langulus_library(LangulusFractalloc
-   SOURCES  $<TARGET_OBJECTS:LangulusLogger>
-            $<TARGET_OBJECTS:LangulusRTTI>
-            $<$<BOOL:${LANGULUS_OPTION_MANAGED_MEMORY}>:source/Allocator.cpp source/Pool.cpp>
+add_langulus_component(LangulusFractalloc
+   EMPTY
+   SOURCES  $<$<BOOL:${LANGULUS_OPTION_MANAGED_MEMORY}>:source/Allocator.cpp source/Pool.cpp>
             $<$<BOOL:${LANGULUS_OPTION_MEMORY_STATISTICS}>:source/Statistics.cpp>
-)
-
-target_include_directories(LangulusFractalloc
-   PUBLIC   include
-)
-
-target_link_libraries(LangulusFractalloc
-   PUBLIC   LangulusRTTI
-)
-
-target_compile_definitions(LangulusFractalloc
-   PRIVATE  LANGULUS_EXPORT_ALL
+   INCLUDE_DIRECTORIES include
+   COMPONENTS LangulusRTTI
 )
 
 if(LANGULUS_OPTION_TESTING)
