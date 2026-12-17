@@ -96,6 +96,31 @@ namespace Langulus::Fractalloc
       );
    }
 
+   /// Check if the pool can contain an allocation, accounting for deferred trim
+   bool Pool::CanContain(pot_t bytes) const noexcept {
+      if (mFixedEntrySize) {
+         if (bytes < mThresholdMin)
+            bytes = mThresholdMin;
+         return bytes.bit == mFixedEntrySize
+            and (mLastFreed or mNextEntry < mFixedMaxEntries);
+      }
+
+      auto threshold = mThresholdMax;
+      if (mNeedsTrim and mNextEntry > mValidEntries) {
+         size_t trimmed = mNextEntry - 1;
+         while (trimmed) {
+            if (AllocationFromIndex(trimmed)->GetUses())
+               break;
+            if (::std::has_single_bit(trimmed + 1))
+               ++threshold.bit;
+            --trimmed;
+         }
+      }
+
+      return bytes <= threshold
+         and (mAllocatedByFrontend + static_cast<size_t>(bytes) <= mAllocatedByBackend);
+   }
+
    /// Free the whole pool chain                                              
    ///   @attention make sure this is called for the first pool in the chain  
    void Pool::FreePoolChain() {
@@ -116,6 +141,13 @@ namespace Langulus::Fractalloc
       // Check if we can add a new entry                                
       if (mThresholdMin > bytes)
          bytes = mThresholdMin;
+
+      if (mFixedEntrySize)
+         return bytes.bit == mFixedEntrySize ? AllocateFixed() : nullptr;
+
+      if (mNeedsTrim and (bytes > mThresholdMax or IsClogged()))
+         Trim();
+
       if (not CanContain(bytes))
          return nullptr;
 
@@ -176,6 +208,17 @@ namespace Langulus::Fractalloc
       // Check if we can add a new entry                                
       if (mThresholdMin > bytes)
          bytes = mThresholdMin;
+
+      if (mFixedEntrySize)
+         return bytes.bit == mFixedEntrySize ? AllocateFixed<true>(entry_budget) : nullptr;
+
+      if (mNeedsTrim and (
+            bytes > mThresholdMax or IsClogged()
+         or (mLastFreed and mNextEntry > entry_budget
+            and IndexFromAllocation(mLastFreed) > entry_budget)
+      ))
+         Trim();
+
       if (not CanContain(bytes))
          return nullptr;
 
@@ -241,6 +284,9 @@ namespace Langulus::Fractalloc
       
       if (mThresholdMin > bytes)
          bytes = mThresholdMin;
+
+      if (mFixedEntrySize)
+         return bytes == entry->GetSize();
       
       if (bytes > entry->GetSize()) {
          // We're enlarging the entry                                   
@@ -293,9 +339,26 @@ namespace Langulus::Fractalloc
          "Invalid deallocation - entry has already been deallocated");
       LglsAssumeDevAndOptimize(mNextEntry,
          "Pool shows no entries exists, yet a valid entry needs to be deallocated");
+      if (mFixedEntrySize) {
+         entry->mReferences = 0;
+         if (mValidEntries == 1) {
+            mLastFreed = nullptr;
+            mNextEntry = 0;
+            mValidEntries = 0;
+         }
+         else {
+            if (mLastFreed)
+               entry->SetNextFreeEntry(mLastFreed);
+            else
+               entry->ResetNextFreeEntry();
+            mLastFreed = entry;
+            --mValidEntries;
+         }
+         return;
+      }
+
       LglsAssumeDev(mAllocatedByFrontend >= entry->GetSize(),
          "Bad frontend allocation size");
-
       const auto size = entry->GetSize();
       mAllocatedByFrontend -= static_cast<size_t>(size);
       entry->mReferences = 0;
@@ -308,6 +371,7 @@ namespace Langulus::Fractalloc
          LglsVerbose(Info, "Freed entry chain reset completely - all entries were deallocated");
          mLastFreed = nullptr;
          mNextEntry = 0;
+         mNeedsTrim = false;
          mDistribution[size.bit] = 0;
          LglsAssumeDev(mValidEntries == 1, "Incorrect mValidEntries");
          mValidEntries = 0;
@@ -341,10 +405,10 @@ namespace Langulus::Fractalloc
             while (not mDistribution[--it])
                ;
             mBiggestEntry.bit = static_cast<uint8_t>(it);
-            Trim();
+            mNeedsTrim = true;
          }
          else if (::std::has_single_bit(mValidEntries+1))
-            Trim();
+            mNeedsTrim = true;
       }
 
       LglsAssumeDev(mNextEntry >= mValidEntries,
@@ -358,6 +422,13 @@ namespace Langulus::Fractalloc
    auto Pool::AllocationFromAddress(const void* ptr) const assumptious -> Allocation* {
       // Step up until a valid entry inside bounds is hit               
       auto index = IndexFromAddress(ptr);
+      if (mFixedEntrySize) {
+         if (index >= mNextEntry)
+            return nullptr;
+         auto entry = AllocationFromIndex(index);
+         return entry->GetUses() ? entry : nullptr;
+      }
+
       while (index != 0
         and (index >= mNextEntry or 0 == AllocationFromIndex(index)->GetUses()))
          index = UpIndex(index);
@@ -389,6 +460,10 @@ namespace Langulus::Fractalloc
    /// Remove all empty entries at the end, increase mThresholdMax and lower  
    /// mNextEntry as much as possible. Will unclog the pool if able to.       
    void Pool::Trim() {
+      if (mFixedEntrySize)
+         return;
+
+      mNeedsTrim = false;
       if (mNextEntry == mValidEntries) {
          // Nothing to trim                                             
          mLastFreed = nullptr;
@@ -436,6 +511,9 @@ namespace Langulus::Fractalloc
             --trimmed;
          }
       
+         if (trimmed + 1 == mNextEntry)
+            return;
+
          mNextEntry = trimmed + 1;
          LglsAssumeDev(mNextEntry >= mValidEntries,
             "Impossible number of trimmed entries: ", mNextEntry, " < ", mValidEntries,
@@ -457,8 +535,9 @@ namespace Langulus::Fractalloc
          size_t const i = a - mAllocationData;
          if (i == 0)
             return true;
-         size_t i_clear_lsb = i & ~(i - 1u);
-         size_t index = ((mMaxEntries + i) / i_clear_lsb - 1u) >> 1u;
+         const size_t index = (
+            ((static_cast<size_t>(mMaxEntries) + i) >> ::std::countr_zero(i)) - 1u
+         ) >> 1u;
          return index < mNextEntry;
       };
 
@@ -513,6 +592,9 @@ namespace Langulus::Fractalloc
    ///   @param index the index                                               
    ///   @return the threshold                                                
    pot_t Pool::ThresholdFromIndex(size_t index) const noexcept {
+      if (mFixedEntrySize)
+         return pot_t{size_t{1} << mFixedEntrySize};
+
       pot_t result;
       result.bit = mAllocatedByBackend.bit - ::std::bit_width(index);
       return result;
@@ -522,6 +604,9 @@ namespace Langulus::Fractalloc
    ///   @param index the index                                               
    ///   @return the allocation (not validated and constrained)               
    auto Pool::AllocationFromIndex(size_t index) const noexcept -> Allocation* {
+      if (mFixedEntrySize)
+         return mAllocationData + index;
+
       // Credit goes to Vladislav Penchev                               
       if (index == 0)
          return mAllocationData;
@@ -542,6 +627,8 @@ namespace Langulus::Fractalloc
 
       // Credit goes to Yasen Vidolov                                   
       size_t const i = static_cast<const uint8_t*>(ptr) - mClientData;
+      if (mFixedEntrySize)
+         return i >> mFixedEntrySize;
       if (i < mThresholdMax or 0 == mNextEntry)
          return 0;
 
@@ -559,6 +646,8 @@ namespace Langulus::Fractalloc
    ///   @return the index                                                    
    size_t Pool::IndexFromAllocation(const Allocation* ptr) const assumptious {
       LglsAssumeDev(ContainsAllocation(ptr), "Allocation is outside pool");
+      if (mFixedEntrySize)
+         return ptr - mAllocationData;
       if (0 == mNextEntry or ptr == mAllocationData)
          return 0;
 

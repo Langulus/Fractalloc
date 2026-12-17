@@ -1,9 +1,9 @@
 ///                                                                           
-/// Langulus::Annies                                                         
-/// Copyright (c) 2012 Dimo Markov <team@langulus.com>                        
+/// Langulus::Fractalloc                                                      
+/// Copyright (c) 2015 Dimo Markov <team@langulus.com>                        
 /// Part of the Langulus framework, see https://langulus.com                  
 ///                                                                           
-/// SPDX-License-Identifier: GPL-3.0-or-later                                 
+/// SPDX-License-Identifier: MIT                                              
 ///                                                                           
 #pragma once
 #include <Langulus/Core.hpp>
@@ -12,9 +12,9 @@
    #error "This file shouldn't be included if MANAGED_MEMORY is enabled"
 #endif
 
-#include "Allocation.hpp"
-#include "../rtti/MetaData.hpp"
+#include "AllocationFallback.hpp"
 #include <Langulus/Assume.hpp>
+#include <Langulus/MetaData.hpp>
 
 
 namespace Langulus::Unmanaged

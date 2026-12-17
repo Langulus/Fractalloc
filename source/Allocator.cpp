@@ -25,6 +25,7 @@ namespace
    using Langulus::Fractalloc::Pool;
    using Langulus::Fractalloc::PoolBank;
    using Langulus::RTTI::DMeta;
+   using Langulus::RTTI::Inner::MetaDataNaked;
 
    /// Default pool chain.                                                    
    /// Won't accept types that have size or alignment larger than Alignment.  
@@ -51,9 +52,16 @@ namespace
    /// us or not. Updated on each new allocated pool.                         
    uintptr_t gPossiblePoolMemorySpace = 0;
 
-   PoolBank* SelectPoolBank(DMeta meta) assumptious {
-      LglsAssumeDevAndOptimize((bool) meta, "Invalid meta data");
-      switch (meta.GetPoolTactic()) {
+   constexpr size_t FixedSizePoolMax = 256;
+
+   Langulus::pot_t PoolMinimum(MetaDataNaked type) noexcept {
+      const auto alignment = ::std::max(type.GetAlignment(), Langulus::pot_t(Langulus::Alignment));
+      return ::std::max(type.GetMinAllocation(), alignment);
+   }
+
+   PoolBank* SelectPoolBank(DMeta meta, MetaDataNaked type) assumptious {
+      LglsAssumeDevAndOptimize((bool) type, "Invalid meta data");
+      switch (type.GetPoolTactic()) {
       case Langulus::PoolTactic::Size:
          return &gSizePoolChain[Langulus::Fractalloc::FastLog2(meta.GetSize())];
       case Langulus::PoolTactic::Type:
@@ -62,6 +70,10 @@ namespace
          return &gMainPoolChain;
       }
       return nullptr;
+   }
+
+   PoolBank* SelectPoolBank(DMeta meta) assumptious {
+      return SelectPoolBank(meta, MetaDataNaked{meta.GetDefinition()});
    }
 }
 
@@ -122,19 +134,37 @@ namespace Langulus::Fractalloc
    ///   @return the allocation, or nullptr if out of memory                  
    auto Allocator::Allocate(DMeta meta, pot_t size) assumptious -> Allocation* {
       // Decide pool chain based on meta data                           
-      auto pool_bank = SelectPoolBank(meta);
+      const MetaDataNaked type {meta.GetDefinition()};
+      auto pool_bank = SelectPoolBank(meta, type);
       LglsAssumeDevAndOptimize(pool_bank, "Pool bank should always be valid");
+      size = ::std::max(size, PoolMinimum(type));
       
       //	Attempt to place allocation in the chosen chain                
       unsigned pool_misses = 0;
       Allocation* entry = nullptr;
-      auto pool = pool_bank->unindexed;
+      const bool fixedSize = static_cast<size_t>(size) <= FixedSizePoolMax;
+      auto pool = fixedSize ? pool_bank->fixedBySize[size.bit] : nullptr;
       while (pool) {
-         entry = pool->Allocate(size);
-         if (entry)
+         entry = pool->AllocateFixed();
+         if (entry) {
+            if (pool_misses)
+               pool_bank->PromoteFixedPool(pool);
             break;
-         pool = pool->mNext;
+         }
+         pool = pool->mNextFixed;
          ++pool_misses;
+      }
+
+      if (not entry) {
+         pool = pool_bank->unindexed;
+         while (pool) {
+            if (not pool->mFixedEntrySize)
+               entry = pool->Allocate(size);
+            if (entry)
+               break;
+            pool = pool->mNext;
+            ++pool_misses;
+         }
       }
 
       if (entry) {
@@ -160,10 +190,13 @@ namespace Langulus::Fractalloc
       // Allocate a new pool and add it at the front of the chain.      
       // Make new pool bigger, depending on how many pool misses we had.
       // Many pool misses indicate that type is hot and used often.     
-      const pot_t new_pool_size = meta.GetMinPoolsize() << (pool_misses / 2);
+      const pot_t new_pool_size = type.GetMinPoolsize() << (pool_misses / 2);
       pool = AllocatePool(meta, size < new_pool_size ? new_pool_size : size);
       if (not pool)
          return nullptr;
+
+      if (fixedSize)
+         pool->ConfigureFixedSize(size);
 
       LglsVerbose(Info, 
          "Fractalloc: ", Logger::Cyan, "New pool ", Logger::Hex(pool),
@@ -463,8 +496,11 @@ namespace Langulus::Fractalloc
          return Allocate(meta, size);
 
       // Decide pool chain based on meta data                           
-      auto pool_bank = SelectPoolBank(meta);
+      const MetaDataNaked type {meta.GetDefinition()};
+      auto pool_bank = SelectPoolBank(meta, type);
       LglsAssumeDevAndOptimize(pool_bank, "Pool bank should always be valid");
+      const auto pool_threshold_min = PoolMinimum(type);
+      size = ::std::max(size, pool_threshold_min);
 
       //	Attempt to place allocation in the chosen chain                
       LglsAssumeDevAndOptimize(pool_bank, "Pool bank should always be valid");
@@ -502,12 +538,13 @@ namespace Langulus::Fractalloc
 
       // Maximize pool size to utilize full entry budget                
       const pot_t max_entry_id = pot_t(1u << spec.EntryBits);
-      const pot_t pool_align = ::std::max(meta.GetAlignment(), pot_t(Alignment));
-      const pot_t pool_threshold_min = ::std::max(meta.GetMinAllocation(), pool_align);      
       const pot_t new_pool_size = max_entry_id * pool_threshold_min;
       auto new_pool = AllocatePool(meta, size < new_pool_size ? new_pool_size : size);
       if (not new_pool)
          return nullptr;
+
+      if (static_cast<size_t>(size) <= FixedSizePoolMax)
+         new_pool->ConfigureFixedSize(size);
 
       LglsVerbose(Info, 
          "Fractalloc: ", Logger::Cyan, "New pool ", Logger::Hex(new_pool),

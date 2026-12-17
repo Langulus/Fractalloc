@@ -11,6 +11,9 @@
 #include <Langulus/CT/MinAlloc.hpp>
 #include <Langulus/CT/Pooled.hpp>
 #include <random>
+#if LANGULUS_FEATURE(MANAGED_REFLECTION)
+   #include <Langulus/Fractalloc/PackedPointer.hpp>
+#endif
 
 #if not LANGULUS_FEATURE(MANAGED_MEMORY)
    #error "This file shouldn't be included if MANAGED_MEMORY is disabled"
@@ -230,12 +233,12 @@ TEST_CASE_TEMPLATE("Testing pool functions with ", TestType,
          }
          REQUIRE(pool->CanContain(pot_t(pool->GetMinAllocation()*2u)));
 
-         // Allocate a new one, should reuse prev_entry                 
+         // Allocate a new one, trimming must leave the result in range 
          Logger::Special("Allocating a new entry...");
-         prev_entry = pool->GetLastFreedEntry();
          auto new_entry = pool->Allocate(pot_t(pool->GetMinAllocation()*2u));
          REQUIRE(new_entry);
-         REQUIRE(new_entry == prev_entry);
+         REQUIRE(is_in_range(new_entry));
+         REQUIRE(new_entry->GetSize() == pot_t(pool->GetMinAllocation()*2u));
       }
 
       WHEN("An entry larger than the minimum is allocated") {
@@ -280,6 +283,100 @@ TEST_CASE_TEMPLATE("Testing pool functions with ", TestType,
    REQUIRE(memoryState.Assert());
    REQUIRE_FALSE(Allocator::CollectGarbage());
 }
+
+TEST_CASE("Pool trims deferred entries when allocation needs reclaimed capacity") {
+   static MemoryState memoryState;
+   const auto meta = MetaDataOf<Type1>();
+   auto* pool = Allocator::AllocatePool(meta, pot_t{1024u});
+   REQUIRE(pool);
+
+   std::array<Allocation*, 8> entries;
+   entries[0] = pool->Allocate(pot_t{128u});
+   REQUIRE(entries[0]);
+   for (size_t i = 1; i < entries.size(); ++i) {
+      entries[i] = pool->Allocate(pot_t{16u});
+      REQUIRE(entries[i]);
+   }
+   REQUIRE(pool->GetCurrentEntries() == entries.size());
+
+   pool->Deallocate(entries[0]);
+   for (size_t i = 2; i < entries.size(); ++i)
+      pool->Deallocate(entries[i]);
+
+   REQUIRE(pool->GetCurrentEntries() == entries.size());
+   auto* reused = pool->Allocate(pot_t{128u});
+   REQUIRE(reused == entries[0]);
+   REQUIRE(reused->GetSize() == pot_t{128u});
+   REQUIRE(pool->GetCurrentEntries() == 2);
+
+   pool->Deallocate(reused);
+   pool->Deallocate(entries[1]);
+   Allocator::DeallocatePool(pool);
+
+   REQUIRE(memoryState.Assert());
+   REQUIRE_FALSE(Allocator::CollectGarbage());
+}
+
+TEST_CASE("Fixed-size allocations use sequential slots and recycle") {
+   static MemoryState memoryState;
+   const auto meta = MetaDataOf<Type1>();
+   constexpr size_t entry_size = 64;
+   std::array<Allocation*, 3> entries;
+
+   for (auto& entry : entries) {
+      entry = Allocator::Allocate(meta, pot_t{entry_size});
+      REQUIRE(entry);
+   }
+
+   for (size_t i = 0; i < entries.size(); ++i) {
+      auto* block = entries[i]->GetBlockStart();
+      REQUIRE(Allocator::Find(block) == entries[i]);
+      if (i)
+         REQUIRE(block - entries[i - 1]->GetBlockStart() == entry_size);
+   }
+
+   const auto* pool = entries.front()->GetPool();
+   REQUIRE(pool->GetAllocatedByFrontend() == entries.size() * entry_size);
+   auto* firstBlock = entries.front()->GetBlockStart();
+   for (size_t i = 0; i < entries.size(); ++i) {
+      Allocator::Deallocate(entries[i]);
+      REQUIRE(pool->GetAllocatedByFrontend() == (entries.size() - i - 1) * entry_size);
+   }
+
+   REQUIRE(Allocator::CheckAuthority(firstBlock));
+   REQUIRE_FALSE(Allocator::Find(firstBlock));
+
+   auto* reused = Allocator::Allocate(meta, pot_t{entry_size});
+   REQUIRE(reused == entries.front());
+   REQUIRE(reused->GetBlockStart() == firstBlock);
+   Allocator::Deallocate(reused);
+
+   REQUIRE(memoryState.Assert());
+   REQUIRE_FALSE(Allocator::CollectGarbage());
+}
+
+#if LANGULUS_FEATURE(MANAGED_REFLECTION)
+TEST_CASE("Packed fixed-size allocations respect pool and entry IDs") {
+   static MemoryState memoryState;
+   using Packed = Fractalloc::PackedPointer<uint8_t, 4, 4, 8>;
+   const auto meta = MetaDataOf<uint8_t>();
+   std::array<Allocation*, 17> entries;
+
+   for (auto& entry : entries) {
+      entry = Allocator::AllocatePacked<Packed>(meta, pot_t{64u});
+      REQUIRE(entry);
+
+      const auto packed = entry->GetBlockStartPacked(Packed::Specification);
+      REQUIRE(Allocator::FindPackedPointer(Packed::Specification, meta, packed) == entry);
+   }
+
+   for (auto* entry : entries)
+      Allocator::Deallocate(entry);
+
+   REQUIRE(memoryState.Assert());
+   REQUIRE_FALSE(Allocator::CollectGarbage());
+}
+#endif
 
 TEST_CASE_TEMPLATE("Testing allocator functions", TestType,
    Type1,

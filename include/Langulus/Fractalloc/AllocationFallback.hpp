@@ -1,9 +1,9 @@
 ///                                                                           
-/// Langulus::Annies                                                         
-/// Copyright (c) 2012 Dimo Markov <team@langulus.com>                        
+/// Langulus::Fractalloc                                                      
+/// Copyright (c) 2015 Dimo Markov <team@langulus.com>                        
 /// Part of the Langulus framework, see https://langulus.com                  
 ///                                                                           
-/// SPDX-License-Identifier: GPL-3.0-or-later                                 
+/// SPDX-License-Identifier: MIT                                              
 ///                                                                           
 #pragma once
 #include <Langulus/Core.hpp>

@@ -41,6 +41,11 @@ namespace Langulus::Fractalloc
       
       // A chain of freed entries in the range [0; mEntries)            
       Allocation* mLastFreed = nullptr;
+      // Whether deferred trimming may reclaim entries or pool capacity
+      bool mNeedsTrim = false;
+      // Linear slot size in pot bits; zero selects the fractal layout
+      uint8_t mFixedEntrySize = 0;
+      size_t mFixedMaxEntries = 0;
       // Allocation table                                               
       Allocation* mAllocationData;
       // The size distribution of entries                               
@@ -56,6 +61,8 @@ namespace Langulus::Fractalloc
       unsigned mID = 0;
       // Next pool in the pool chain                                    
       Pool* mNext = nullptr;
+      // Next pool for the same fixed-size class
+      Pool* mNextFixed = nullptr;
 
       // Bytes allocated by the frontend                                
       size_t mAllocatedByFrontend = 0;
@@ -63,6 +70,20 @@ namespace Langulus::Fractalloc
       size_t mNextEntry = 0;
       // Keeps track of how many entries are currently in use           
       size_t mValidEntries = 0;
+
+      void ConfigureFixedSize(pot_t size) assumptious {
+         LglsAssumeDevAndOptimize(not mNextEntry and not mValidEntries and not mLastFreed,
+            "Fixed-size mode can only be configured on an empty pool");
+         LglsAssumeDev(not mFixedEntrySize, "Pool is already fixed-size");
+         LglsAssumeDev(size >= mThresholdMin, "Fixed-size entry is smaller than the pool minimum");
+         mFixedEntrySize = size.bit;
+         mFixedMaxEntries = static_cast<size_t>(mAllocatedByBackend) / static_cast<size_t>(size);
+         LglsAssumeDev(mFixedMaxEntries and mFixedMaxEntries <= static_cast<size_t>(mMaxEntries),
+            "Invalid fixed-size pool capacity");
+      }
+
+      template<bool PACKED = false>
+      auto AllocateFixed(size_t entry_budget = 0) assumptious -> Allocation*;
 
       #if LANGULUS_FEATURE(MEMORY_STATISTICS)
          // Acts like a timestamp of when the allocation happened       
@@ -117,6 +138,8 @@ namespace Langulus::Fractalloc
       /// (if all of them are as small as possible)                           
       ///   @return the size in bytes, always a power-of-two                  
       auto GetMaxEntries() const noexcept -> pot_t {
+         if (mFixedEntrySize)
+            return pot_t{mFixedMaxEntries};
          return mAllocatedByBackend / mThresholdMin;
       }
 
@@ -135,13 +158,15 @@ namespace Langulus::Fractalloc
       /// Get the used number of bytes - the sum of all allocations           
       ///   @return bytes allocated by the client                             
       auto GetAllocatedByFrontend() const noexcept -> size_t {
+         if (mFixedEntrySize)
+            return mValidEntries << mFixedEntrySize;
          return mAllocatedByFrontend;
       }
       
       /// Check if there is any used memory                                   
       ///   @return true on at least one valid entry                          
       bool IsInUse() const noexcept {
-         return mAllocatedByFrontend > 0;
+         return mValidEntries != 0;
       }
 
       /// An entry larger than the next allowed mThresholdMax will clog       
@@ -149,16 +174,14 @@ namespace Langulus::Fractalloc
       /// allowed. Reallocations are allowed, as long as they don't exceed    
       /// the biggest entry size. A pool may unclog after trimming.           
       bool IsClogged() const noexcept {
-         return mBiggestEntry > mThresholdMax;
+         return not mFixedEntrySize and mBiggestEntry > mThresholdMax;
       }
 
       /// Check if memory can contain a number of bytes                       
       ///   @param bytes number of bytes to check                             
       ///   @return true if bytes can be contained in a new/recycled element  
-      bool CanContain(pot_t bytes) const noexcept {
-         return bytes <= mThresholdMax
-            and (mAllocatedByFrontend + static_cast<size_t>(bytes) <= mAllocatedByBackend);
-      }
+      LANGULUS_API(FRACTALLOC)
+      bool CanContain(pot_t bytes) const noexcept;
 
       LANGULUS_API(FRACTALLOC)
       bool ContainsData(const void*) const noexcept;

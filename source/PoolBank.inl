@@ -12,7 +12,9 @@ namespace Langulus::Fractalloc
    /// Helper structure for keeping track of free pool IDs                    
    struct PoolBank {
       using Pool = Langulus::Fractalloc::Pool;
+      static constexpr size_t FixedSizeClasses = sizeof(size_t) * 8;
       Pool* unindexed = nullptr;
+      Pool* fixedBySize[FixedSizeClasses] {};
       ::std::map<unsigned, Pool*> indexed;
       unsigned lastId = 0;
       unsigned freeIds = 0;
@@ -24,6 +26,12 @@ namespace Langulus::Fractalloc
          // placed in it, as it is most likely still empty.             
          pool->mNext = unindexed;
          unindexed = pool;
+
+         if (pool->mFixedEntrySize) {
+            auto& current = fixedBySize[pool->mFixedEntrySize];
+            pool->mNextFixed = current;
+            current = pool;
+         }
          
          // Give the new pool a unique ID as well, so that packed       
          // pointers can utilize it.                                    
@@ -47,6 +55,22 @@ namespace Langulus::Fractalloc
          if (unindexed == pool)
             unindexed = pool->mNext;
 
+         if (pool->mFixedEntrySize) {
+            auto* current = fixedBySize[pool->mFixedEntrySize];
+            Pool* previous = nullptr;
+            while (current and current != pool) {
+               previous = current;
+               current = current->mNextFixed;
+            }
+            if (current) {
+               if (previous)
+                  previous->mNextFixed = current->mNextFixed;
+               else
+                  fixedBySize[pool->mFixedEntrySize] = current->mNextFixed;
+            }
+            pool->mNextFixed = nullptr;
+         }
+
          if (lastId == pool->mID) {
             indexed.erase(pool->mID);
             if (not indexed.empty()) {
@@ -60,6 +84,26 @@ namespace Langulus::Fractalloc
 
          indexed.erase(pool->mID);
          ++freeIds;
+      }
+
+      void PromoteFixedPool(Pool* pool) {
+         if (not pool->mFixedEntrySize or fixedBySize[pool->mFixedEntrySize] == pool)
+            return;
+
+         auto& current = fixedBySize[pool->mFixedEntrySize];
+         Pool* previous = nullptr;
+         auto* found = current;
+         while (found and found != pool) {
+            previous = found;
+            found = found->mNextFixed;
+         }
+         if (not found)
+            return;
+
+         if (previous)
+            previous->mNextFixed = pool->mNextFixed;
+         pool->mNextFixed = current;
+         current = pool;
       }
       
       /// Trims and eventually deallocates all unused pools in a chain        
@@ -106,7 +150,7 @@ namespace Langulus::Fractalloc
          );
 
          Logger::Line("In use/reserved: ", 
-            Logger::PushGreen, Logger::Size {pool->mAllocatedByFrontend}, Logger::Pop,
+            Logger::PushGreen, Logger::Size {pool->GetAllocatedByFrontend()}, Logger::Pop,
             '/',
             Logger::PushRed, Logger::Size {static_cast<size_t>(pool->mAllocatedByBackend)}, Logger::Pop
          );
@@ -248,10 +292,10 @@ namespace Langulus::Fractalloc
                   failure = true;
                }
 
-               if (validBytes != pool->mAllocatedByFrontend) {
+               if (validBytes != pool->GetAllocatedByFrontend()) {
                   Logger::Error("Fractalloc: Valid byte usage mismatch: found ",
                      validBytes, " bytes in use, but ",
-                     pool->mAllocatedByFrontend, " were actually registered in pool ",
+                     pool->GetAllocatedByFrontend(), " were actually registered in pool ",
                      Logger::Hex(pool)
                   );
                   failure = true;

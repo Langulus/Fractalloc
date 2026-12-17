@@ -91,7 +91,10 @@ namespace Langulus::Fractalloc
          // Return a conventional pointer                               
          const auto pool = GetPool();
          size_t const offset = this - pool->GetAllocationData();
-         return pool->GetClientData() + pool->GetMinAllocation() * offset;
+         const size_t slotSize = pool->mFixedEntrySize
+            ? size_t{1} << pool->mFixedEntrySize
+            : static_cast<size_t>(pool->GetMinAllocation());
+         return pool->GetClientData() + slotSize * offset;
       }
 
       /// Return the aligned start of usable block memory, packed to some     
@@ -195,4 +198,24 @@ namespace Langulus::Fractalloc
          );
       }
    };
+
+   template<bool PACKED>
+   auto Pool::AllocateFixed(size_t entry_budget) assumptious -> Allocation* {
+      LglsAssumeDev(mFixedEntrySize, "Expected a fixed-size pool");
+      auto* entry = mLastFreed;
+      if (entry and (not PACKED or IndexFromAllocation(entry) <= entry_budget))
+         mLastFreed = entry->GetNextFreeEntry();
+      else if (mNextEntry < mFixedMaxEntries and (not PACKED or mNextEntry <= entry_budget))
+         entry = mAllocationData + mNextEntry++;
+      else
+         return nullptr;
+
+      pot_t bytes;
+      bytes.bit = mFixedEntrySize;
+      new (entry) Allocation {bytes, mPoolAlignment};
+      ++mValidEntries;
+      LglsAssumeDev(mNextEntry >= mValidEntries,
+         "Impossible number of valid entries: ", mNextEntry, " < ", mValidEntries);
+      return entry;
+   }
 }
