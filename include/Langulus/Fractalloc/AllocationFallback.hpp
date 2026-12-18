@@ -8,6 +8,7 @@
 #pragma once
 #include <Langulus/Core.hpp>
 #include <Langulus/Utils/Pot.hpp>
+#include <Langulus/Utils/Align.hpp>
 
 #if LANGULUS_FEATURE(MANAGED_MEMORY)
    #error "This file shouldn't be included if MANAGED_MEMORY is enabled"

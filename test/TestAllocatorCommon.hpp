@@ -8,6 +8,7 @@
 #pragma once
 #include <Langulus/Testing.hpp>
 #include <Langulus/Allocator.hpp>
+#include <Langulus/CT/Pooled.hpp>
 #include <random>
 
 using namespace Langulus;
