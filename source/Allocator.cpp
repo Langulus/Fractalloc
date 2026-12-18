@@ -54,6 +54,19 @@ namespace
 
    constexpr size_t FixedSizePoolMax = 256;
 
+   void ForEachPoolMask(Pool const* pool, size_t remaining, auto&& use) {
+      auto mask = reinterpret_cast<uintptr_t>(pool);
+      const auto step = mask & -mask;
+      for (;;) {
+         use(mask);
+         // Check the remaining span before advancing so the mask cannot wrap.
+         if (remaining <= step)
+            break;
+         remaining -= step;
+         mask += step;
+      }
+   }
+
    Langulus::pot_t PoolMinimum(MetaDataNaked type) noexcept {
       const auto alignment = ::std::max(type.GetAlignment(), Langulus::pot_t(Langulus::Alignment));
       return ::std::max(type.GetMinAllocation(), alignment);
@@ -109,18 +122,10 @@ namespace Langulus::Fractalloc
       auto typed_pool = static_cast<Pool*>(pool);
 
       // Add all pointer masks that point to the pool                   
-      auto ptr = reinterpret_cast<uintptr_t>(pool);
-      const auto ptrEnd = reinterpret_cast<uintptr_t>(typed_pool->GetClientData())
-                        + static_cast<uintptr_t>(typed_pool->GetAllocatedByBackend());
-      const auto ptrStep = ptr & -ptr;
-      gPools[ptr] = typed_pool;
-      gPossiblePoolMemorySpace |= ptr;
-      
-      while (ptr + ptrStep < ptrEnd) {
-         ptr += ptrStep;
-         gPools[ptr] = typed_pool;
-         gPossiblePoolMemorySpace |= ptr;
-      }      
+      ForEachPoolMask(typed_pool, backendSize, [typed_pool](uintptr_t mask) {
+         gPools[mask] = typed_pool;
+         gPossiblePoolMemorySpace |= mask;
+      });
       
       return typed_pool;
    }
@@ -314,15 +319,9 @@ namespace Langulus::Fractalloc
          gLastFoundPool = nullptr;
 
       // Remove all pointer masks that map to the pool                  
-      auto ptr = reinterpret_cast<uintptr_t>(pool);
-      const auto ptrEnd = reinterpret_cast<uintptr_t>(pool->GetClientData())
-                        + static_cast<uintptr_t>(pool->GetAllocatedByBackend());
-      const auto ptrStep = ptr & -ptr;
-      gPools.erase(ptr);
-      while (ptr + ptrStep < ptrEnd) {
-         ptr += ptrStep;
-         gPools.erase(ptr);
-      }
+      ForEachPoolMask(pool, pool->GetTotalSize(), [](uintptr_t mask) {
+         gPools.erase(mask);
+      });
 
       #if LANGULUS_COMPILER(MSVC) or LANGULUS_COMPILER(CLANG_CL)
          _aligned_free(pool);

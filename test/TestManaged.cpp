@@ -271,11 +271,16 @@ TEST_CASE_TEMPLATE("Testing pool functions with ", TestType,
       const auto full = pool->GetAllocatedByBackend();
       const auto smallest = pool->GetMinAllocation();
 
+      REQUIRE(entry);
       REQUIRE(pool->GetAllocatedByFrontend() == entry->GetSize());
       REQUIRE(pool->GetMaxEntries() == full / smallest);
       REQUIRE(pool->ContainsAllocation(entry));
       REQUIRE(pool->ContainsData(entry->GetBlockStart()));
       REQUIRE(pool->IsInUse());
+
+      const auto* clientEnd = pool->GetClientData() + static_cast<size_t>(full);
+      REQUIRE(Allocator::CheckAuthority(clientEnd - 1));
+      REQUIRE_FALSE(Allocator::CheckAuthority(clientEnd));
 
       Allocator::DeallocatePool(pool);
    }
